@@ -10,9 +10,9 @@
   "author": "secret_online <me@secretonline.co>",
   "license": "MPL-2.0",
   "devDependencies": {
-    "@types/jszip": "^3.4.0",
+    "@types/jszip": "^3.4.1",
     "@types/node": "^26.6.11",
-    "jszip": "^3.10.1",
-    "typescript": "^5.9.3"
+    "jszip": "^3.10.2",
+    "typescript": "^6.0.3"
   }
 }
