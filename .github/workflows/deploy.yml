@@ -9,89 +9,45 @@ on:
         required: true
         type: boolean
       version:
-        description: Pack version (e.g. 1.3.1+1.21)
+        description: Pack version (e.g. 1.2.0)
+        required: true
+        type: string
+      game-versions:
+        description: Minecraft versions or ranges (e.g. [26.2,26.4] or [26.2,))
         required: true
         type: string
 
+permissions: {}
+
 jobs:
-  create-release:
-    name: Create release
+  check-sounds:
+    name: Check sounds
     runs-on: ubuntu-latest
     permissions:
-      contents: "write"
-      id-token: write
-      attestations: write
+      contents: read
     steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
       - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Prepare deploy info
-        id: deploy-info
-        shell: bash
-        run: |
-          PACK_NAME=$(jq -r '.name' project.json)
-          NO_SPACE_NAME=$(echo "$PACK_NAME" | tr -d ' ')
-          VERSION="${{ inputs.version }}"
-
-          echo "version-slug=v$VERSION" >> $GITHUB_OUTPUT
-          echo "release-name=$PACK_NAME v$VERSION" >> $GITHUB_OUTPUT
-          echo "artifact-file=$NO_SPACE_NAME-v$VERSION.zip" >> $GITHUB_OUTPUT
-          echo "modrinth-project-id=$(jq -r '.["modrinth-id"]' project.json)" >> $GITHUB_OUTPUT
-          echo "curseforge-project-id=$(jq -r '.["curseforge-id"]' project.json)" >> $GITHUB_OUTPUT
-
-      - name: Parse changelog
-        id: changelog
-        uses: release-flow/keep-a-changelog-action@v3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          command: query
-          version: v${{ inputs.version }}
-          changelog: CHANGELOG.md
+          persist-credentials: false
 
-      - name: Build resourcepack or datapack
-        working-directory: pack
-        shell: bash
-        run: |
-          zip -r "${{ steps.deploy-info.outputs.artifact-file }}" *
-          mv "${{ steps.deploy-info.outputs.artifact-file }}" "${{ github.workspace }}"
+      - name: Check sounds
+        uses: SecretOnline/minecraft-actions/check-pack-sounds@550f3b5766617dd399725e41963fdcd9d1bf95bb # v2.6.0
 
-      - name: Create GitHub release
-        if: inputs.is-release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.deploy-info.outputs.version-slug }}
-          name: ${{ steps.deploy-info.outputs.release-name }}
-          body: ${{ steps.changelog.outputs.release-notes }}
-          files: |
-            ${{ steps.deploy-info.outputs.artifact-file }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Create Modrinth Release
-        if: inputs.is-release
-        id: modrinth-release
-        uses: Kir-Antipov/mc-publish@v3.3
-        with:
-          name: ${{ steps.deploy-info.outputs.release-name }}
-          version: ${{ steps.deploy-info.outputs.version-slug }}
-          changelog: ${{ steps.changelog.outputs.release-notes }}
-          loaders: minecraft
-          files: ${{ steps.deploy-info.outputs.artifact-file }}
-          modrinth-id: ${{ steps.deploy-info.outputs.modrinth-project-id }}
-          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
-          curseforge-id: ${{ steps.deploy-info.outputs.curseforge-project-id }}
-          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
-
-      - name: Update Modrinth decription
-        if: inputs.is-release
-        uses: funnyboy-roks/modrinth-auto-desc@v1.7
-        with:
-          auth-token: ${{ secrets.MODRINTH_TOKEN }}
-          slug: ${{ steps.deploy-info.outputs.modrinth-project-id }}
-          readme: MODRINTH.md
-
-      - name: Post release to Discord
-        if: inputs.is-release
-        uses: tsickert/discord-webhook@v7.0.0
-        with:
-          webhook-url: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          content: |
-            ${{ steps.deploy-info.outputs.release-name }} has been released! https://modrinth.com/mod/${{ steps.deploy-info.outputs.modrinth-project-id }}/version/${{ steps.deploy-info.outputs.version-slug }}
+  release:
+    needs: check-sounds
+    permissions:
+      contents: write
+    uses: SecretOnline/minecraft-actions/.github/workflows/pack-release.yml@550f3b5766617dd399725e41963fdcd9d1bf95bb # v2.6.0
+    with:
+      version: ${{ inputs.version }}
+      game-versions: ${{ inputs.game-versions }}
+      is-release: ${{ inputs.is-release }}
+    secrets:
+      MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+      CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}

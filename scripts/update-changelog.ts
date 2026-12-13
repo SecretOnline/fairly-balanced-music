@@ -67,8 +67,38 @@ function extractOverworldTracks(sounds: SoundsJson): Set<string> {
   return tracks;
 }
 
+interface TrackChanges {
+  overworld: string[];
+  nether: string[];
+}
+
+function diffTracks(from: SoundsJson, to: SoundsJson): TrackChanges {
+  const fromOverworld = extractOverworldTracks(from);
+  const fromNether = extractTracks(from, "music.nether.");
+  return {
+    overworld: [...extractOverworldTracks(to)].filter((track) => !fromOverworld.has(track)).sort(),
+    nether: [...extractTracks(to, "music.nether.")].filter((track) => !fromNether.has(track)).sort(),
+  };
+}
+
+function formatSection(heading: string, changes: TrackChanges, langData: LangJson): string[] {
+  if (changes.overworld.length === 0 && changes.nether.length === 0) {
+    return [];
+  }
+  const lines = [`### ${heading}`, ""];
+  for (const [dimension, tracks] of [
+    ["Overworld", changes.overworld],
+    ["Nether", changes.nether],
+  ] as const) {
+    if (tracks.length > 0) {
+      lines.push(`- ${dimension}`, ...tracks.map((track) => `  - ${getSoundName(track, langData)}`));
+    }
+  }
+  lines.push("");
+  return lines;
+}
+
 async function updateChangelog() {
-  // Get the old version from git
   let oldSounds: SoundsJson = {};
   try {
     const { stdout } = await execAsync(
@@ -79,113 +109,71 @@ async function updateChangelog() {
     console.log("No previous sounds.json found in git, treating as empty");
   }
 
-  const newSoundsData = await readFile(
-    "pack/assets/minecraft/sounds.json",
-    "utf-8",
+  const newSounds: SoundsJson = JSON.parse(
+    await readFile("pack/assets/minecraft/sounds.json", "utf-8"),
   );
-  const newSounds: SoundsJson = JSON.parse(newSoundsData);
-
   const langData: LangJson = JSON.parse(
     await readFile("mojang/en_us.json", "utf-8"),
   );
+  const { id: gameVersion } = JSON.parse(
+    await readFile("mojang/version.json", "utf-8"),
+  ) as { id: string };
 
-  // Extract tracks from old and new sounds for overworld and nether
-  const oldOverworldTracks = extractOverworldTracks(oldSounds);
-  const newOverworldTracks = extractOverworldTracks(newSounds);
-  const addedOverworldTracks = [...newOverworldTracks].filter(
-    (track) => !oldOverworldTracks.has(track),
-  );
+  const added = diffTracks(oldSounds, newSounds);
+  const removed = diffTracks(newSounds, oldSounds);
+  const sections = [
+    ...formatSection("Added", added, langData),
+    ...formatSection("Removed", removed, langData),
+  ];
 
-  const oldNetherTracks = extractTracks(oldSounds, "music.nether.");
-  const newNetherTracks = extractTracks(newSounds, "music.nether.");
-  const addedNetherTracks = [...newNetherTracks].filter(
-    (track) => !oldNetherTracks.has(track),
-  );
-
-  // Check if there are any changes
-  if (addedOverworldTracks.length === 0 && addedNetherTracks.length === 0) {
-    console.log("No new tracks added to changelog");
+  if (sections.length === 0) {
+    console.log("sounds.json changed, but no tracks were added or removed");
+    await writeFile(
+      "pr-body.md",
+      [
+        `Automatic update for sounds.json from Minecraft ${gameVersion}.`,
+        "",
+        "No tracks were added or removed, so the changelog and version weren't updated. Check the diff to see what changed.",
+        "",
+      ].join("\n"),
+    );
     return;
   }
 
-  // Read current changelog
   let changelog = await readFile("CHANGELOG.md", "utf-8");
 
-  // Find the latest version to increment
-  const versionRegex = /## v(\d+)\.(\d+)\.(\d+) - /;
-  const versionMatch = changelog.match(versionRegex);
-
+  const versionMatch = changelog.match(/## v(\d+)\.(\d+)\.(\d+) - /);
   if (!versionMatch) {
     throw new Error("Could not find version in CHANGELOG.md");
   }
-
-  const major = parseInt(versionMatch[1]);
-  const minor = parseInt(versionMatch[2]);
-  const newVersion = `v${major}.${minor + 1}.0`;
+  const newVersion = `${parseInt(versionMatch[1])}.${parseInt(versionMatch[2]) + 1}.0`;
   const today = new Date().toISOString().split("T")[0];
 
-  let changelogSection = `## ${newVersion} - ${today}\n\n### Added\n\n`;
-
-  if (addedOverworldTracks.length > 0) {
-    changelogSection += "- Overworld\n";
-    for (const track of addedOverworldTracks.sort()) {
-      const trackName = getSoundName(track, langData);
-      changelogSection += `  - ${trackName}\n`;
-    }
-  }
-
-  if (addedNetherTracks.length > 0) {
-    changelogSection += "- Nether\n";
-    for (const track of addedNetherTracks.sort()) {
-      const trackName = getSoundName(track, langData);
-      changelogSection += `  - ${trackName}\n`;
-    }
-  }
-
-  changelogSection += "\n";
-
-  // Find the Unreleased section and insert after it
-  const unreleasedRegex = /## Unreleased - DATE\n+/;
-  const unreleasedMatch = changelog.match(unreleasedRegex);
-
+  const unreleasedMatch = changelog.match(/## Unreleased - DATE\n+/);
   if (!unreleasedMatch) {
     throw new Error("Could not find Unreleased section in CHANGELOG.md");
   }
-
-  // Insert the changes after the Unreleased header
   const insertIndex = unreleasedMatch.index! + unreleasedMatch[0].length;
   changelog =
     changelog.slice(0, insertIndex) +
-    changelogSection +
+    [`## v${newVersion} - ${today}`, "", ...sections, ""].join("\n") +
     changelog.slice(insertIndex);
-
   await writeFile("CHANGELOG.md", changelog);
 
-  const prBodyLines = ["Automatic update for sounds.json.", ""];
-
-  prBodyLines.push("### Added", "");
-  if (addedOverworldTracks.length > 0) {
-    prBodyLines.push("- Overworld");
-    for (const track of addedOverworldTracks.sort()) {
-      prBodyLines.push(`  - ${getSoundName(track, langData)}`);
-    }
-  }
-  if (addedNetherTracks.length > 0) {
-    prBodyLines.push("- Nether");
-    for (const track of addedNetherTracks.sort()) {
-      prBodyLines.push(`  - ${getSoundName(track, langData)}`);
-    }
-  }
-  prBodyLines.push(
-    "",
-    `Updated version number to \`${newVersion}\`. Copy this number for the [deploy workflow](https://github.com/SecretOnline/fairly-balanced-music/actions/workflows/deploy.yml).`,
+  await writeFile(
+    "pr-body.md",
+    [
+      `Automatic update for sounds.json from Minecraft ${gameVersion}.`,
+      "",
+      ...sections,
+      `To release, run the [deploy workflow](https://github.com/SecretOnline/fairly-balanced-music/actions/workflows/deploy.yml) with version \`${newVersion}\` and game versions \`${gameVersion}\`.`,
+      "",
+    ].join("\n"),
   );
 
-  await writeFile("pr-body.md", prBodyLines.join("\n") + "\n");
-
-  console.log("Updated CHANGELOG.md:");
-  console.log(`- Added ${addedOverworldTracks.length} overworld tracks`);
-  console.log(`- Added ${addedNetherTracks.length} nether tracks`);
+  console.log(`Updated CHANGELOG.md for v${newVersion}:`);
+  console.log(`- Added ${added.overworld.length} overworld and ${added.nether.length} nether tracks`);
+  console.log(`- Removed ${removed.overworld.length} overworld and ${removed.nether.length} nether tracks`);
 }
 
 updateChangelog().catch((err) => {
