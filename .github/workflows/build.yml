@@ -14,7 +14,7 @@ jobs:
   build:
     permissions:
       contents: read
-    uses: SecretOnline/minecraft-actions/.github/workflows/pack-build.yml@550f3b5766617dd399725e41963fdcd9d1bf95bb # v2.6.0
+    uses: SecretOnline/minecraft-actions/.github/workflows/pack-build.yml@3501e80085f5ebc8ffc6803e54b027f2343a681c # v2.9.0
 
   check-sounds:
     name: Check sounds
@@ -32,4 +32,4 @@ jobs:
           persist-credentials: false
 
       - name: Check sounds
-        uses: SecretOnline/minecraft-actions/check-pack-sounds@550f3b5766617dd399725e41963fdcd9d1bf95bb # v2.6.0
+        uses: SecretOnline/minecraft-actions/check-pack-sounds@3501e80085f5ebc8ffc6803e54b027f2343a681c # v2.9.0
