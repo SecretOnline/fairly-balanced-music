@@ -11,7 +11,7 @@
   "license": "MPL-2.0",
   "devDependencies": {
     "@types/jszip": "^3.4.1",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "jszip": "^3.10.2",
     "typescript": "^6.0.3"
   }
